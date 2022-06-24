@@ -1,0 +1,37 @@
+{% block content %}
+    ::<input id="search_input" style="width: 50%; border: none; outline: none; font-size: 12px;font-family: monospace;" type="text" placeholder="Search for or in 3GPP specs..." autofocus>
+    <div id="output">Test</div>
+    <div style="width: 50%; margin: auto">
+        {% for spec in specs %}
+        <div style="padding: 0px; background-color: #fafafa; margin: 5px">
+            <p style="font-size: 12px;font-family: monospace;"><a target=”_blank” href="static/{{ spec }}">{{ spec }}</a></p>
+        </div>
+        {% endfor %}
+    </div>
+
+
+<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+
+<script type="text/javascript">
+    $(document).ready(function() {
+        document.getElementById("search_input").addEventListener("keyup", function(e){
+            search_value = document.getElementById("search_input").value
+            document.getElementById("output").textContent = search_value
+            $.ajax({
+                data : {
+                    search_term : search_value
+                },
+                type : 'POST',
+                url : '/'
+            })
+            .done(function(data){
+                $('#output'.text("server answer").show())
+            });
+        });
+        document.getElementById("search_input").addEventListener("click", function(e){
+            document.getElementById("search_input").select()
+        });
+    });
+</script>
+
+{% endblock %}
