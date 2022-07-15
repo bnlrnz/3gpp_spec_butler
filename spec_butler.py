@@ -13,8 +13,7 @@ app = Flask(__name__)
 all_specs = next(walk("static"), (None, None, []))[2]
 all_specs.remove(".gitkeep")
 
-for spec in all_specs:
-    print(f"Parsing title of {spec}...")
+for idx, spec in enumerate(all_specs):
     with open(f"static/{spec}", "rb") as fd:
         viewer = SimplePDFViewer(fd)
         viewer.navigate(1)
@@ -25,10 +24,13 @@ for spec in all_specs:
             title_string += s
         title_string = re.sub(r"The present document.*.Publications Offices.",' ', title_string)
         title_string = re.sub(r"Technical Specification.*.System Aspects.",' ', title_string)
+        title_string = re.sub(r"Technical Specification.*.NR;",' ', title_string)
+        title_string = re.sub(r"Technical Specification.*.NG-RAN;",' ', title_string)
+        title_string = re.sub(r"Technical Specification.*.Terminals;",' ', title_string)
+        title_string = re.sub(r"Technical Report.*.Project;",' ', title_string)
         title_string = re.sub(r"3GPP ",'', title_string)
-        print(f"Removing stuff from {title_string}")
-
         all_specs_with_title[spec] = title_string
+    print(f"Processed pdfs: {idx+1}/{len(all_specs)}", end="\r")
 
 @app.route('/', methods=['GET', 'POST'])
 def hello():
@@ -41,11 +43,15 @@ def filter():
         search_term = json['search_term']
         if len(search_term) > 1:
             filtered_specs = [s[0] for s in process.extractBests(search_term, all_specs, score_cutoff=75, limit=100)]
-            filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs_with_title.values(), score_cutoff=75, limit=100)]
+            filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs_with_title.values(), score_cutoff=50, limit=100)]
+           
             for title in filtered_titles:
                 for k, v in all_specs_with_title.items():
                     if title in v:
                         filtered_specs.append(k)
+
+            filtered_specs = list(set(filtered_specs))
+            filtered_specs.sort()
             filtered_result = {}
             for spec in filtered_specs:
                 filtered_result[spec] = all_specs_with_title[spec]
