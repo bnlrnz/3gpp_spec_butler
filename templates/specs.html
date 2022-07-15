@@ -1,7 +1,6 @@
 {% block content %}
     ::<input id="search_input" style="width: 50%; border: none; outline: none; font-size: 12px;font-family: monospace;" type="text" placeholder="Search for or in 3GPP specs..." autofocus>
-    <div id="output">Test</div>
-    <div style="width: 50%; margin: auto">
+    <div id="output" style="width: 100%; margin: auto">
         {% for spec in specs %}
         <div style="padding: 0px; background-color: #fafafa; margin: 5px">
             <p style="font-size: 12px;font-family: monospace;"><a target=”_blank” href="static/{{ spec }}">{{ spec }}</a></p>
@@ -16,16 +15,43 @@
     $(document).ready(function() {
         document.getElementById("search_input").addEventListener("keyup", function(e){
             search_value = document.getElementById("search_input").value
-            document.getElementById("output").textContent = search_value
+
+            if(search_value.length < 2) return;
+            
             $.ajax({
-                data : {
+                data : JSON.stringify({
                     search_term : search_value
-                },
+                }),
                 type : 'POST',
-                url : '/'
+                url : '/filter',
+                contentType: "application/json",
+                dataType: 'json' 
             })
             .done(function(data){
-                $('#output'.text("server answer").show())
+                output = document.getElementById("output");
+                output.innerHTML = '';
+                data.forEach(spec => {
+                    container = document.createElement("div");
+                    container.setAttribute(
+                        'style','padding: 0px; background-color: #fafafa; margin: 5px'
+                    );
+                    parag = document.createElement("p");
+                    parag.setAttribute(
+                        'style','font-size: 12px;font-family: monospace;'
+                    );
+                    link = document.createElement("a");
+                    link.setAttribute(
+                        'target','_blank'
+                    );
+                    link.setAttribute(
+                        'href','static/'+spec
+                    );
+                    link.innerHTML = spec;
+
+                    parag.appendChild(link);
+                    container.appendChild(parag);
+                    output.appendChild(container);
+                });
             });
         });
         document.getElementById("search_input").addEventListener("click", function(e){
