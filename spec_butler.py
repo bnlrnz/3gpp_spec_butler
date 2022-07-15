@@ -4,8 +4,6 @@ from flask import Flask, render_template, request, jsonify
 from thefuzz import fuzz, process
 from pdfreader import SimplePDFViewer
 
-host_name = "localhost"
-port = 8033
 all_specs = []
 all_specs_with_title = {}
 
@@ -27,8 +25,12 @@ for idx, spec in enumerate(all_specs):
         title_string = re.sub(r"Technical Specification.*.NR;",' ', title_string)
         title_string = re.sub(r"Technical Specification.*.NG-RAN;",' ', title_string)
         title_string = re.sub(r"Technical Specification.*.Terminals;",' ', title_string)
+        title_string = re.sub(r"Technical Specification.*.Project;",' ', title_string)
+        title_string = re.sub(r"Technical Specification.*.Access Network;",' ', title_string)
         title_string = re.sub(r"Technical Report.*.Project;",' ', title_string)
+        title_string = re.sub(r";",' ', title_string)
         title_string = re.sub(r"3GPP ",'', title_string)
+        title_string = re.sub(r"  +", " ", title_string)
         all_specs_with_title[spec] = title_string
     print(f"Processed pdfs: {idx+1}/{len(all_specs)}", end="\r")
 
