@@ -1,0 +1,12 @@
+[Unit]
+Description=spec_butler.service - A Flask application run with Gunicorn.
+After=network.target
+ 
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/3GPP_Spec_Butler/
+ExecStart=/usr/bin/gunicorn --workers 3 --bind unix:/var/www/3GPP_Spec_Butler/spec_butler.sock wsgi:app
+ 
+[Install]
+WantedBy=multi-user.target
