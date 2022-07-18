@@ -1,17 +1,25 @@
 import re
+import logging
 from os import walk, path
 from flask import Flask, render_template, request, jsonify, send_from_directory
 from thefuzz import fuzz, process
 from pdfreader import SimplePDFViewer
+
+logging.basicConfig(filename='spec_butler.log', encoding='utf-8', level=logging.INFO, format='%(asctime)s %(message)s')
 
 all_specs = []
 all_specs_with_title = {}
 
 app = Flask(__name__)
 all_specs = next(walk("static"), (None, None, []))[2]
-all_specs.remove(".gitkeep")
+
+if ".gitkeep" in all_specs:
+    all_specs.remove(".gitkeep")
+if "favicon.svg" in all_specs:
+    all_specs.remove("favicon.svg")
 
 for idx, spec in enumerate(all_specs):
+    logging.info(f"Processing pdf {spec} - {idx+1}/{len(all_specs)}")
     with open(f"static/{spec}", "rb") as fd:
         viewer = SimplePDFViewer(fd)
         viewer.navigate(1)
@@ -32,7 +40,6 @@ for idx, spec in enumerate(all_specs):
         title_string = re.sub(r"3GPP ",'', title_string)
         title_string = re.sub(r"  +", " ", title_string)
         all_specs_with_title[spec] = title_string
-    print(f"Processed pdfs: {idx+1}/{len(all_specs)}", end="\r")
 
 @app.route('/', methods=['GET', 'POST'])
 def hello():
@@ -63,7 +70,7 @@ def filter():
 @app.route('/favicon.ico')
 def favicon():
     return send_from_directory(os.path.join(app.root_path, 'static'),
-                               'favicon.ico', mimetype='image/vnd.microsoft.icon')
+                               'favicon.svg', mimetype='image/vnd.microsoft.icon')
 
 if __name__ == "__main__":
   app.run(host='0.0.0.0', port=5000)
