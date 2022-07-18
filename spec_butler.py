@@ -6,7 +6,7 @@ from flask import Flask, render_template, request, jsonify, send_from_directory
 from thefuzz import fuzz, process
 from pdfreader import SimplePDFViewer
 
-logging.basicConfig(filename='spec_butler.log', encoding='utf-8', level=logging.INFO, format='%(asctime)s %(message)s')
+logging.basicConfig(filename='/tmp/spec_butler.log', level=logging.INFO, format='%(asctime)s %(message)s')
 
 all_specs = []
 
@@ -24,7 +24,7 @@ if "favicon.svg" in all_specs:
 def build_titles():
     all_specs_with_title.clear()
     for idx, spec in enumerate(all_specs):
-        logging.info(f"Processing pdf {spec} - {idx+1}/{len(all_specs)}")
+        logging.info(f"Processing {spec} - {idx+1}/{len(all_specs)}")
         with open(f"static/{spec}", "rb") as fd:
             viewer = SimplePDFViewer(fd)
             viewer.navigate(1)
