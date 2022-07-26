@@ -9,7 +9,7 @@ from pdfreader import SimplePDFViewer
 logging.basicConfig(filename='/tmp/spec_butler.log', level=logging.INFO, format='%(asctime)s %(message)s')
 
 all_specs = []
-
+all_specs_with_title_processing = False
 all_specs_with_title_ready = False
 all_specs_with_title = {}
 
@@ -22,6 +22,8 @@ if "favicon.svg" in all_specs:
     all_specs.remove("favicon.svg")
 
 def build_titles():
+    global all_specs_with_title_processing
+    all_specs_with_title_processing = True
     all_specs_with_title.clear()
     for idx, spec in enumerate(all_specs):
         logging.info(f"Processing {spec} - {idx+1}/{len(all_specs)}")
@@ -51,7 +53,7 @@ def build_titles():
 
 @app.route('/', methods=['GET', 'POST'])
 def hello():
-    if not all_specs_with_title_ready:
+    if not all_specs_with_title_ready and not all_specs_with_title_processing:
         Thread(target=build_titles).start()
     return render_template('specs.html', specs=all_specs)
 
@@ -82,7 +84,7 @@ def filter():
             return jsonify(filtered_result)
     return jsonify(all_specs)
 
-@app.route('/favicon.ico')
+@app.route('/favicon.svg')
 def favicon():
     return send_from_directory(os.path.join(app.root_path, 'static'),
                                'favicon.svg', mimetype='image/vnd.microsoft.icon')
