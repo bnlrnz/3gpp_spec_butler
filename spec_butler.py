@@ -8,25 +8,20 @@ from pdfreader import SimplePDFViewer
 
 logging.basicConfig(filename='/tmp/spec_butler.log', level=logging.INFO, format='%(asctime)s %(message)s')
 
-all_specs = []
-all_specs_with_title_processing = False
-all_specs_with_title_ready = False
-all_specs_with_title = {}
+class All_Specs:
+    files = []
+    with_title_processing = False
+    with_title_ready = False
+    with_title = {}
 
-app = Flask(__name__)
-all_specs = next(walk("static"), (None, None, []))[2]
-
-if ".gitkeep" in all_specs:
-    all_specs.remove(".gitkeep")
-if "favicon.svg" in all_specs:
-    all_specs.remove("favicon.svg")
+all_specs = All_Specs()
 
 def build_titles():
-    global all_specs_with_title_processing
-    all_specs_with_title_processing = True
-    all_specs_with_title.clear()
-    for idx, spec in enumerate(all_specs):
-        logging.info(f"Processing {spec} - {idx+1}/{len(all_specs)}")
+    global all_specs
+    all_specs.with_title_processing = True
+    all_specs.with_title.clear()
+    for idx, spec in enumerate(all_specs.files):
+        logging.info(f"Processing {spec} - {idx+1}/{len(all_specs.files)}")
         with open(f"static/{spec}", "rb") as fd:
             viewer = SimplePDFViewer(fd)
             viewer.navigate(1)
@@ -46,30 +41,48 @@ def build_titles():
             title_string = re.sub(r";",' ', title_string)
             title_string = re.sub(r"3GPP ",'', title_string)
             title_string = re.sub(r"  +", " ", title_string)
-            all_specs_with_title[spec] = title_string
+            all_specs.with_title[spec] = title_string
     logging.info(f"Processing pdfs finished.")
-    global all_specs_with_title_ready
-    all_specs_with_title_ready = True
+    all_specs.with_title_ready = True
+
+def create_app():
+    global all_specs
+
+    all_specs.files = next(walk("static"), (None, None, []))[2]
+    
+    if ".gitkeep" in all_specs.files:
+        all_specs.files.remove(".gitkeep")
+    if "favicon.svg" in all_specs.files:
+        all_specs.files.remove("favicon.svg")
+    
+    logging.info(f"Found {len(all_specs.files)} specs.")
+    
+    if not all_specs.with_title_ready and not all_specs.with_title_processing:
+        Thread(target=build_titles).start()
+    
+    return Flask(__name__)
+
+app = create_app()
 
 @app.route('/', methods=['GET', 'POST'])
 def hello():
-    if not all_specs_with_title_ready and not all_specs_with_title_processing:
-        Thread(target=build_titles).start()
     return render_template('specs.html', specs=all_specs)
 
 @app.route('/filter', methods=['GET', 'POST'])
 def filter():
+    global all_specs
+
     if request.method == 'POST':
         json = request.get_json()
         search_term = json['search_term']
         if len(search_term) > 1:
-            filtered_specs = [s[0] for s in process.extractBests(search_term, all_specs, score_cutoff=75, limit=100)]
+            filtered_specs = [s[0] for s in process.extractBests(search_term, all_specs.files, score_cutoff=75, limit=100)]
             
-            if all_specs_with_title_ready:
-                filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs_with_title.values(), score_cutoff=50, limit=100)]
+            if all_specs.with_title_ready:
+                filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs.with_title.values(), score_cutoff=50, limit=100)]
            
                 for title in filtered_titles:
-                    for k, v in all_specs_with_title.items():
+                    for k, v in all_specs.with_title.items():
                         if title in v:
                             filtered_specs.append(k)
 
@@ -77,8 +90,8 @@ def filter():
             filtered_specs.sort()
             filtered_result = {}
             for spec in filtered_specs:
-                if all_specs_with_title_ready:
-                    filtered_result[spec] = all_specs_with_title[spec]
+                if all_specs.with_title_ready:
+                    filtered_result[spec] = all_specs.with_title[spec]
                 else:
                     filtered_result[spec] = spec
             return jsonify(filtered_result)
