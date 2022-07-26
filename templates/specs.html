@@ -2,10 +2,17 @@
         <title>3GPP Spec Butler</title>
 </head>
 
+<style>
+p {
+	font-size: 14px;
+	font-family: monospace;
+}
+</style>
 
 <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.svg') }}">
 {% block content %}
-    ::<input id="search_input" style="width: 50%; border: none; outline: none; font-size: 12px;font-family: monospace;" type="text" placeholder="Search for 3GPP specs..." autofocus>
+	<p>3GPP Spec Butler</p>
+	<p>::<input id="search_input" style="width: 50%; border: none; outline: none; font-size: 12px;font-family: monospace;" type="text" placeholder="Search for 3GPP specs..." autofocus></p>
     <div id="output" style="width: 100%; margin: auto"></div>
 
 
@@ -36,9 +43,6 @@
                         'style','padding: 0px; background-color: #fafafa; margin: 5px'
                     );
                     parag = document.createElement("p");
-                    parag.setAttribute(
-                        'style','font-size: 12px;font-family: monospace;'
-                    );
                     link = document.createElement("a");
                     link.setAttribute(
                         'target','_blank'
