@@ -31,7 +31,7 @@ def build_titles():
             title = viewer.canvas
             title_string = ""
             for s in title.strings:
-                title_string += s
+                title_string += s.replace("\r\n", " ")
             title_string = re.sub(r"The present document.*.Publications Offices.",' ', title_string)
             title_string = re.sub(r"Technical Specification.*.System Aspects.",' ', title_string)
             title_string = re.sub(r"Technical Specification.*.NR;",' ', title_string)
@@ -41,8 +41,8 @@ def build_titles():
             title_string = re.sub(r"Technical Specification.*.Access Network;",' ', title_string)
             title_string = re.sub(r"Technical Report.*.Project;",' ', title_string)
             title_string = re.sub(r";",' ', title_string)
-            title_string = re.sub(r"3GPP ",'', title_string)
-            title_string = re.sub(r"  +", " ", title_string)
+            title_string = re.sub(r"3GPP ",' ', title_string)
+            title_string = re.sub(r"  +",' ', title_string)
             all_specs.with_title[spec] = title_string
     logging.info(f"Processing pdfs finished.")
     all_specs.with_title_ready = True
