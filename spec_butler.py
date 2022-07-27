@@ -10,9 +10,10 @@ logging.basicConfig(filename='/tmp/spec_butler.log', level=logging.INFO, format=
 
 class All_Specs:
     files = []
-    with_title_processing = False
-    with_title_ready = False
     with_title = {}
+    with_title_ready = False
+    with_title_processing = False
+    with_title_processing_current = 0
 
 all_specs = All_Specs()
 
@@ -21,6 +22,7 @@ def build_titles():
     all_specs.with_title_processing = True
     all_specs.with_title.clear()
     for idx, spec in enumerate(all_specs.files):
+        all_specs.with_title_processing_current = idx+1
         logging.info(f"Processing {spec} - {idx+1}/{len(all_specs.files)}")
         with open(f"static/{spec}", "rb") as fd:
             viewer = SimplePDFViewer(fd)
@@ -66,7 +68,14 @@ app = create_app()
 
 @app.route('/', methods=['GET', 'POST'])
 def hello():
-    return render_template('specs.html', specs=all_specs)
+    global all_specs
+    
+    proc_text = f"Indexed document titles: {len(all_specs.files)}"
+    
+    if all_specs.with_title_processing_current != len(all_specs.files):
+        proc_text = f"Parsing title pages: {all_specs.with_title_processing_current} of {len(all_specs.files)}"
+
+    return render_template('specs.html', specs={}, proc_text=proc_text)
 
 @app.route('/filter', methods=['GET', 'POST'])
 def filter():
@@ -95,7 +104,11 @@ def filter():
                 else:
                     filtered_result[spec] = spec
             return jsonify(filtered_result)
-    return jsonify(all_specs)
+    
+    if all_specs.with_title_ready:
+        return jsonify(all_specs.with_title)
+    else:
+        return jsonify({file : file for file in all_specs.files})
 
 @app.route('/favicon.svg')
 def favicon():

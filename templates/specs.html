@@ -1,6 +1,4 @@
-<head>
-        <title>3GPP Spec Butler</title>
-</head>
+<head><title>3GPP Spec Butler</title></head>
 
 <style>
 p {
@@ -10,22 +8,17 @@ p {
 </style>
 
 <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.svg') }}">
+
 {% block content %}
-	<p>3GPP Spec Butler</p>
+	<p>3GPP Spec Butler ({{proc_text}})</p>
 	<p>::<input id="search_input" style="width: 50%; border: none; outline: none; font-size: 12px;font-family: monospace;" type="text" placeholder="Search for 3GPP specs..." autofocus></p>
     <div id="output" style="width: 100%; margin: auto"></div>
-
 
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
 
 <script type="text/javascript">
-    $(document).ready(function() {
-        document.getElementById("search_input").addEventListener("keyup", function(e){
-            search_value = document.getElementById("search_input").value
-
-            if(search_value.length < 2) return;
-            
-            $.ajax({
+    function search_request(search_value){
+        $.ajax({
                 data : JSON.stringify({
                     search_term : search_value
                 }),
@@ -37,6 +30,7 @@ p {
             .done(function(data){
                 output = document.getElementById("output");
                 output.innerHTML = '';
+                
                 for (let spec in data) {
                     container = document.createElement("div");
                     container.setAttribute(
@@ -57,9 +51,16 @@ p {
                     output.appendChild(container);
                 }
             });
+    };
+
+    $(document).ready(function() {
+        // initial search to display all files
+        search_request("");
+        document.getElementById("search_input").addEventListener("keyup", function(e){
+            search_request(document.getElementById("search_input").value);
         });
         document.getElementById("search_input").addEventListener("click", function(e){
-            document.getElementById("search_input").select()
+            document.getElementById("search_input").select();
         });
     });
 </script>
