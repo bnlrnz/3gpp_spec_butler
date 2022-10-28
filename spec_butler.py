@@ -68,6 +68,8 @@ app = create_app()
 
 @app.route('/', methods=['GET', 'POST'])
 def hello():
+    search_input = request.args.get('search_input', '')
+    
     global all_specs
     
     proc_text = f"Indexed document titles: {len(all_specs.files)}"
@@ -75,7 +77,7 @@ def hello():
     if all_specs.with_title_processing_current != len(all_specs.files):
         proc_text = f"Parsing title pages: {all_specs.with_title_processing_current} of {len(all_specs.files)}"
 
-    return render_template('specs.html', specs={}, proc_text=proc_text)
+    return render_template('specs.html', specs={}, proc_text=proc_text, search_input=search_input)
 
 @app.route('/filter', methods=['GET', 'POST'])
 def filter():
