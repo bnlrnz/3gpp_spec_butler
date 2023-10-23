@@ -52,10 +52,9 @@ def create_app():
 
     all_specs.files = next(walk("static"), (None, None, []))[2]
     
-    if ".gitkeep" in all_specs.files:
-        all_specs.files.remove(".gitkeep")
-    if "favicon.svg" in all_specs.files:
-        all_specs.files.remove("favicon.svg")
+    for file in all_specs.files:
+        if file.startswith(".") or not file.endswith(".pdf"):
+            all_specs.files.remove(file)
     
     logging.info(f"Found {len(all_specs.files)} specs.")
     
