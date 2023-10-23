@@ -86,36 +86,41 @@ def filter():
     if request.method == 'POST':
         json = request.get_json()
         search_term = json['search_term']
-        
+
+        filtered_specs = all_specs.files
+
         # if the search term is numeric -> use file based search
         numeric_search = search_term.replace(".", "").isnumeric()
  
-        if len(search_term) >= 2:
+        if len(search_term) >= 2 and numeric_search:
 
             filtered_specs = [s[0] for s in process.extractBests(search_term, all_specs.files, score_cutoff=75, limit=100)]
             
-            if all_specs.with_title_ready and len(search_term) > 2 and not numeric_search:
-                filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs.with_title.values(), score_cutoff=50, limit=100)]
-           
-                for title in filtered_titles:
-                    for k, v in all_specs.with_title.items():
-                        if title in v:
-                            filtered_specs.append(k)
+        if all_specs.with_title_ready and len(search_term) > 2 and not numeric_search:
+            filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs.with_title.values(), score_cutoff=50, limit=100)]
+        
+            for title in filtered_titles:
+                for k, v in all_specs.with_title.items():
+                    if title in v:
+                        filtered_specs.append(k)
 
-            filtered_specs = list(set(filtered_specs))
-            filtered_specs.sort()
-            filtered_result = {}
-            for spec in filtered_specs:
-                if all_specs.with_title_ready:
-                    filtered_result[spec] = all_specs.with_title[spec]
-                else:
-                    filtered_result[spec] = spec
-            return jsonify(filtered_result)
+        
+        filtered_specs = list(set(filtered_specs))
+        filtered_specs.sort()
+        filtered_result = {}
+        
+        for spec in filtered_specs:
+            if all_specs.with_title_ready:
+                filtered_result[spec] = all_specs.with_title[spec]
+            else:
+                filtered_result[spec] = spec
+        return jsonify(filtered_result)
+    
     
     if all_specs.with_title_ready:
         return jsonify(all_specs.with_title)
-    else:
-        return jsonify({file : file for file in all_specs.files})
+
+    return jsonify({file : file for file in all_specs.files})
 
 @app.route('/favicon.svg')
 def favicon():
