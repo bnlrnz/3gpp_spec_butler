@@ -3,3 +3,4 @@
 Flask >= 2.2.2
 pdfreader >= 0.1.12
 thefuzz >= 0.19.0
+python-Levenshtein >=0.23.0
