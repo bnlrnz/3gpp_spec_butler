@@ -43,7 +43,7 @@ def build_titles():
             title_string = re.sub(r";",' ', title_string)
             title_string = re.sub(r"3GPP ",' ', title_string)
             title_string = re.sub(r"  +",' ', title_string)
-            all_specs.with_title[spec] = title_string
+            all_specs.with_title[spec] = title_string[:200]
     logging.info(f"Processing pdfs finished.")
     all_specs.with_title_ready = True
 
@@ -86,10 +86,15 @@ def filter():
     if request.method == 'POST':
         json = request.get_json()
         search_term = json['search_term']
-        if len(search_term) > 1:
+        
+        # if the search term is numeric -> use file based search
+        numeric_search = search_term.replace(".", "").isnumeric()
+ 
+        if len(search_term) >= 2:
+
             filtered_specs = [s[0] for s in process.extractBests(search_term, all_specs.files, score_cutoff=75, limit=100)]
             
-            if all_specs.with_title_ready:
+            if all_specs.with_title_ready and len(search_term) > 2 and not numeric_search:
                 filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs.with_title.values(), score_cutoff=50, limit=100)]
            
                 for title in filtered_titles:
