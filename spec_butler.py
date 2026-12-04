@@ -1,130 +1,399 @@
-import re
+"""Flask front end for a local 3GPP specification archive."""
+
+from __future__ import annotations
+
+import atexit
 import logging
-from threading import Thread
-from os import walk, path
-from flask import Flask, render_template, request, jsonify, send_from_directory
-from thefuzz import fuzz, process
-from pdfreader import SimplePDFViewer
+import os
+import threading
+import time
+from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Any
 
-logging.basicConfig(filename='/tmp/spec_butler.log', level=logging.INFO, format='%(asctime)s %(message)s')
+from flask import Flask, jsonify, render_template, request
 
-class All_Specs:
-    files = []
-    with_title = {}
-    with_title_ready = False
-    with_title_processing = False
-    with_title_processing_current = 0
+from spec_metadata import (
+    Catalog,
+    SpecEntry,
+    build_entries,
+    load_catalog,
+    search_entries,
+)
 
-all_specs = All_Specs()
+BASE_DIR = Path(__file__).resolve().parent
+LOGGER = logging.getLogger("spec_butler")
+_LOG_CONFIGURED = False
 
-def build_titles():
-    global all_specs
-    all_specs.with_title_processing = True
-    all_specs.with_title.clear()
-    for idx, spec in enumerate(all_specs.files):
-        all_specs.with_title_processing_current = idx+1
-        logging.info(f"Processing {spec} - {idx+1}/{len(all_specs.files)}")
-        with open(f"static/{spec}", "rb") as fd:
-            viewer = SimplePDFViewer(fd)
-            viewer.navigate(1)
-            viewer.render()
-            title = viewer.canvas
-            title_string = ""
-            for s in title.strings:
-                title_string += s.replace("\r\n", " ")
-            title_string = re.sub(r"The present document.*.Publications Offices.",' ', title_string)
-            title_string = re.sub(r"Technical Specification.*.System Aspects.",' ', title_string)
-            title_string = re.sub(r"Technical Specification.*.NR;",' ', title_string)
-            title_string = re.sub(r"Technical Specification.*.NG-RAN;",' ', title_string)
-            title_string = re.sub(r"Technical Specification.*.Terminals;",' ', title_string)
-            title_string = re.sub(r"Technical Specification.*.Project;",' ', title_string)
-            title_string = re.sub(r"Technical Specification.*.Access Network;",' ', title_string)
-            title_string = re.sub(r"Technical Report.*.Project;",' ', title_string)
-            title_string = re.sub(r";",' ', title_string)
-            title_string = re.sub(r"3GPP ",' ', title_string)
-            title_string = re.sub(r"  +",' ', title_string)
-            all_specs.with_title[spec] = title_string[:200]
-    logging.info(f"Processing pdfs finished.")
-    all_specs.with_title_ready = True
 
-def create_app():
-    global all_specs
+def _configure_logging(log_file: str) -> None:
+    global _LOG_CONFIGURED
+    if _LOG_CONFIGURED:
+        return
 
-    all_specs.files = next(walk("static"), (None, None, []))[2]
-    
-    for file in all_specs.files:
-        if file.startswith(".") or not file.endswith(".pdf"):
-            all_specs.files.remove(file)
-    
-    logging.info(f"Found {len(all_specs.files)} specs.")
-    
-    if not all_specs.with_title_ready and not all_specs.with_title_processing:
-        Thread(target=build_titles).start()
-    
-    return Flask(__name__)
+    level = os.environ.get("SPEC_BUTLER_LOG_LEVEL", "INFO").upper()
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    if log_file:
+        path = Path(log_file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handler: logging.Handler = RotatingFileHandler(
+            path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+        )
+    else:
+        handler = logging.StreamHandler()
+
+    handler.setFormatter(formatter)
+    root = logging.getLogger()
+    root.setLevel(getattr(logging, level, logging.INFO))
+    root.addHandler(handler)
+    _LOG_CONFIGURED = True
+
+
+class SpecIndex:
+    """Thread-safe, hot-reloading index of PDF files in one directory."""
+
+    def __init__(
+        self,
+        static_dir: Path,
+        catalog_path: Path,
+        *,
+        scan_interval: float = 5.0,
+    ) -> None:
+        self.static_dir = Path(static_dir)
+        self.catalog_path = Path(catalog_path)
+        self.scan_interval = max(float(scan_interval), 0.5)
+
+        self._lock = threading.RLock()
+        self._specs: tuple[SpecEntry, ...] = ()
+        self._signature: tuple | None = None
+        self._catalog_mtime: int | None = None
+        self._catalog: Catalog = Catalog.empty()
+        self._catalog_error: str | None = None
+        self._last_scan: float | None = None
+        self._scan_count = 0
+        self._revision = 0
+        self._scanning = False
+        self._last_error: str | None = None
+
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def scan(self) -> None:
+        """Rescan the directory and reload the catalog if it changed."""
+
+        with self._lock:
+            self._scanning = True
+
+        try:
+            self._refresh_catalog()
+            paths = self._discover()
+            signature = tuple(
+                (path.name, stat.st_mtime_ns, stat.st_size)
+                for path in paths
+                for stat in [self._safe_stat(path)]
+                if stat is not None
+            )
+            catalog_mtime = self._catalog.mtime_ns
+
+            with self._lock:
+                unchanged = (
+                    signature == self._signature
+                    and catalog_mtime == self._catalog_mtime
+                    and self._signature is not None
+                )
+            if unchanged:
+                return
+
+            entries = build_entries(paths, self._catalog)
+            with self._lock:
+                self._specs = tuple(entries)
+                self._signature = signature
+                self._catalog_mtime = catalog_mtime
+                self._revision += 1
+                self._last_error = None
+            LOGGER.info(
+                "Indexed %d PDFs (%d catalog titles, revision %d)",
+                len(entries),
+                self._catalog.count,
+                self._revision,
+            )
+        except Exception as exc:  # keep serving the previous snapshot
+            with self._lock:
+                self._last_error = f"{type(exc).__name__}: {exc}"
+            LOGGER.exception("Index scan failed")
+        finally:
+            with self._lock:
+                self._scanning = False
+                self._last_scan = time.time()
+                self._scan_count += 1
+
+    def _safe_stat(self, path: Path):
+        try:
+            return path.stat()
+        except OSError:
+            return None
+
+    def _discover(self) -> list[Path]:
+        if not self.static_dir.is_dir():
+            return []
+        return sorted(
+            path
+            for path in self.static_dir.iterdir()
+            if path.is_file() and path.suffix.lower() == ".pdf" and not path.name.startswith(".")
+        )
+
+    def _refresh_catalog(self) -> None:
+        try:
+            mtime = self.catalog_path.stat().st_mtime_ns
+        except FileNotFoundError:
+            mtime = None
+
+        with self._lock:
+            needs_reload = mtime != self._catalog_mtime
+        if not needs_reload:
+            return
+
+        try:
+            catalog = load_catalog(self.catalog_path)
+        except ValueError as exc:
+            with self._lock:
+                self._catalog_error = str(exc)
+            LOGGER.warning("Could not load metadata catalog: %s", exc)
+            return
+
+        with self._lock:
+            self._catalog = catalog
+            self._catalog_mtime = catalog.mtime_ns
+            self._catalog_error = None
+        if catalog.generated_at:
+            LOGGER.info(
+                "Loaded %d titles from metadata catalog generated at %s",
+                catalog.count,
+                catalog.generated_at,
+            )
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(
+            target=self._watch,
+            name="spec-butler-watcher",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+
+    def _watch(self) -> None:
+        while not self._stop_event.wait(self.scan_interval):
+            self.scan()
+
+    def snapshot(self) -> tuple[SpecEntry, ...]:
+        with self._lock:
+            return self._specs
+
+    def search(
+        self,
+        query: str = "",
+        *,
+        latest_only: bool = False,
+        release: int | None = None,
+    ) -> list[SpecEntry]:
+        with self._lock:
+            specs = self._specs
+        return search_entries(
+            specs,
+            query,
+            latest_only=latest_only,
+            release=release,
+        )
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            specs = self._specs
+            last_scan = self._last_scan
+            status = {
+                "count": len(specs),
+                "scan_count": self._scan_count,
+                "scanning": self._scanning,
+                "scan_interval": self.scan_interval,
+                "last_scan_epoch": last_scan,
+                "last_scan": (
+                    datetime.fromtimestamp(last_scan, tz=timezone.utc).isoformat()
+                    if last_scan
+                    else None
+                ),
+                "revision": self._revision,
+                "last_error": self._last_error,
+                "static_dir": str(self.static_dir),
+                "catalog": {
+                    "path": str(self.catalog_path),
+                    "count": self._catalog.count,
+                    "generated_at": self._catalog.generated_at,
+                    "source": self._catalog.source,
+                    "error": self._catalog_error,
+                },
+                "releases": sorted(
+                    {entry.release for entry in specs if entry.release is not None}
+                ),
+                "series": sorted({entry.series for entry in specs if entry.series}),
+            }
+        return status
+
+
+def _as_bool(value: Any) -> bool:
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _as_release(value: Any) -> int | None:
+    if value is None or value == "" or str(value).lower() == "all":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _search_request(index: SpecIndex) -> dict[str, Any]:
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            payload = {}
+        query = payload.get("query", payload.get("search_term", ""))
+        latest_only = _as_bool(payload.get("latest_only", payload.get("latest", False)))
+        release = _as_release(payload.get("release"))
+    else:
+        query = request.args.get("q", request.args.get("search_input", ""))
+        latest_only = _as_bool(request.args.get("latest", "0"))
+        release = _as_release(request.args.get("release"))
+
+    query = str(query or "").strip()[:200]
+    results = index.search(query, latest_only=latest_only, release=release)
+    status = index.status()
+    return {
+        "query": query,
+        "count": len(results),
+        "total": status["count"],
+        "latest_only": latest_only,
+        "release": release,
+        "specs": [entry.to_dict() for entry in results],
+        "status": status,
+    }
+
+
+def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | None = None) -> Flask:
+    supplied = dict(config or {})
+    static_dir = str(
+        supplied.get("STATIC_DIR")
+        or os.environ.get("SPEC_BUTLER_STATIC")
+        or BASE_DIR / "static"
+    )
+
+    app = Flask(__name__, static_folder=static_dir, static_url_path="/static")
+    app.config.from_mapping(
+        STATIC_DIR=static_dir,
+        CATALOG_PATH=os.environ.get(
+            "SPEC_BUTLER_CATALOG", str(BASE_DIR / "data" / "spec_titles.json")
+        ),
+        LOG_FILE=os.environ.get("SPEC_BUTLER_LOG", "/tmp/spec_butler.log"),
+        SCAN_INTERVAL=float(os.environ.get("SPEC_BUTLER_SCAN_INTERVAL", "5")),
+        START_WATCHER=os.environ.get("SPEC_BUTLER_NO_WATCHER") != "1",
+    )
+    app.config.update(supplied)
+
+    _configure_logging(str(app.config["LOG_FILE"]))
+
+    index = SpecIndex(
+        Path(app.config["STATIC_DIR"]),
+        Path(app.config["CATALOG_PATH"]),
+        scan_interval=float(app.config["SCAN_INTERVAL"]),
+    )
+    index.scan()
+
+    if start_watcher is None:
+        start_watcher = _as_bool(app.config["START_WATCHER"])
+    if start_watcher:
+        index.start()
+        atexit.register(index.stop)
+
+    app.extensions["spec_index"] = index
+
+    @app.get("/")
+    def home():
+        return render_template("specs.html")
+
+    @app.get("/api/search")
+    @app.post("/api/search")
+    def api_search():
+        return jsonify(_search_request(index))
+
+    @app.get("/api/specs")
+    @app.post("/api/specs")
+    def api_specs():
+        return jsonify(_search_request(index))
+
+    @app.get("/api/status")
+    def api_status():
+        return jsonify(index.status())
+
+    @app.get("/healthz")
+    def healthz():
+        status = index.status()
+        return jsonify(
+            {
+                "status": "ok" if not status["last_error"] else "degraded",
+                "count": status["count"],
+                "revision": status["revision"],
+            }
+        )
+
+    # Compatibility with the original front end/API: a filename -> title map.
+    @app.get("/filter")
+    @app.post("/filter")
+    def legacy_filter():
+        payload = {}
+        if request.method == "POST":
+            parsed = request.get_json(silent=True)
+            if isinstance(parsed, dict):
+                payload = parsed
+        query = str(
+            payload.get("search_term", request.args.get("search_input", "")) or ""
+        ).strip()
+        results = index.search(query)
+        return jsonify(
+            {
+                entry.filename: entry.title or entry.doc_number
+                for entry in results
+            }
+        )
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+            "script-src 'self'; object-src 'none'; base-uri 'none'; "
+            "frame-ancestors 'none'",
+        )
+        return response
+
+    return app
+
 
 app = create_app()
 
-@app.route('/', methods=['GET', 'POST'])
-def hello():
-    search_input = request.args.get('search_input', '')
-    
-    global all_specs
-    
-    proc_text = f"Indexed document titles: {len(all_specs.files)}"
-    
-    if all_specs.with_title_processing_current != len(all_specs.files):
-        proc_text = f"Parsing title pages: {all_specs.with_title_processing_current} of {len(all_specs.files)}"
-
-    return render_template('specs.html', specs={}, proc_text=proc_text, search_input=search_input)
-
-@app.route('/filter', methods=['GET', 'POST'])
-def filter():
-    global all_specs
-
-    if request.method == 'POST':
-        json = request.get_json()
-        search_term = json['search_term']
-
-        filtered_specs = all_specs.files
-
-        # if the search term is numeric -> use file based search
-        numeric_search = search_term.replace(".", "").isnumeric()
- 
-        if len(search_term) >= 2 and numeric_search:
-
-            filtered_specs = [s[0] for s in process.extractBests(search_term, all_specs.files, score_cutoff=75, limit=100)]
-            
-        if all_specs.with_title_ready and len(search_term) > 2 and not numeric_search:
-            filtered_titles = [s[0] for s in process.extractBests(search_term, all_specs.with_title.values(), score_cutoff=50, limit=100)]
-        
-            for title in filtered_titles:
-                for k, v in all_specs.with_title.items():
-                    if title in v:
-                        filtered_specs.append(k)
-
-        
-        filtered_specs = list(set(filtered_specs))
-        filtered_specs.sort()
-        filtered_result = {}
-        
-        for spec in filtered_specs:
-            if all_specs.with_title_ready:
-                filtered_result[spec] = all_specs.with_title[spec]
-            else:
-                filtered_result[spec] = spec
-        return jsonify(filtered_result)
-    
-    
-    if all_specs.with_title_ready:
-        return jsonify(all_specs.with_title)
-
-    return jsonify({file : file for file in all_specs.files})
-
-@app.route('/favicon.svg')
-def favicon():
-    return send_from_directory(os.path.join(app.root_path, 'static'),
-                               'favicon.svg', mimetype='image/vnd.microsoft.icon')
 
 if __name__ == "__main__":
-  app.run(host='0.0.0.0', port=80)
+    app.run(
+        host=os.environ.get("HOST", "0.0.0.0"),
+        port=int(os.environ.get("PORT", "5000")),
+        debug=os.environ.get("FLASK_DEBUG") == "1",
+    )

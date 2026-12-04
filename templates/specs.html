@@ -1,70 +1,55 @@
-<head><title>3GPP Spec Butler</title></head>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3GPP Spec Butler</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="header">
+    <div class="wrap">
+      <h1>3GPP Spec Butler</h1>
+      <p id="status" class="status" aria-live="polite">Loading…</p>
+    </div>
+  </header>
 
-<style>
-p {
-	font-size: 14px;
-	font-family: monospace;
-}
-</style>
+  <main class="wrap">
+    <form id="search-form" class="search-form" role="search">
+      <label class="sr-only" for="search">Search 3GPP specifications</label>
+      <input
+        id="search"
+        name="q"
+        type="search"
+        maxlength="200"
+        placeholder="Search by number or title…"
+        autocomplete="off"
+        autofocus
+      >
+      <div class="controls">
+        <label>
+          Release
+          <select id="release">
+            <option value="">All releases</option>
+          </select>
+        </label>
+        <label class="checkbox">
+          <input id="latest" type="checkbox">
+          Latest only
+        </label>
+        <span id="count" class="count" aria-live="polite"></span>
+      </div>
+    </form>
 
-<link rel="shortcut icon" href="{{ url_for('static', filename='favicon.svg') }}">
+    <p id="message" class="message" hidden></p>
+    <section id="results" class="results" aria-live="polite"></section>
+  </main>
 
-{% block content %}
-	<p>3GPP Spec Butler ({{proc_text}})</p>
-	<p>::<input id="search_input" value="{{search_input}}" style="width: 50%; border: none; outline: none; font-size: 12px;font-family: monospace;" type="text" placeholder="Search for 3GPP specs..." autofocus></p>
-    <div id="output" style="width: 100%; margin: auto"></div>
+  <noscript>
+    <p class="wrap">This page needs JavaScript to search the archive.</p>
+  </noscript>
 
-<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-
-<script type="text/javascript">
-    function search_request(search_value){
-        $.ajax({
-                data : JSON.stringify({
-                    search_term : search_value
-                }),
-                type : 'POST',
-                url : '/filter',
-                contentType: "application/json",
-                dataType: 'json' 
-            })
-            .done(function(data){
-                output = document.getElementById("output");
-                output.innerHTML = '';
-                
-                for (let spec in data) {
-                    container = document.createElement("div");
-                    container.setAttribute(
-                        'style','padding: 0px; background-color: #fafafa; margin: 5px'
-                    );
-                    parag = document.createElement("p");
-                    link = document.createElement("a");
-                    link.setAttribute(
-                        'target','_blank'
-                    );
-                    link.setAttribute(
-                        'href','static/'+spec
-                    );
-                    link.innerHTML = data[spec];
-
-                    parag.appendChild(link);
-                    container.appendChild(parag);
-                    output.appendChild(container);
-                }
-            });
-    };
-
-    $(document).ready(function() {
-        // initial search to display all files
-        search_request("{{search_input}}");
-        document.getElementById("search_input").value = "{{search_input}}"
-        
-        document.getElementById("search_input").addEventListener("keyup", function(e){
-            search_request(document.getElementById("search_input").value);
-        });
-        document.getElementById("search_input").addEventListener("click", function(e){
-            document.getElementById("search_input").select();
-        });
-    });
-</script>
-
-{% endblock %}
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

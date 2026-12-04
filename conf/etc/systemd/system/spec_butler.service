@@ -1,12 +1,24 @@
 [Unit]
-Description=spec_butler.service - A Flask application run with Gunicorn.
+Description=3GPP Spec Butler (Flask + Gunicorn)
 After=network.target
- 
+
 [Service]
 User=www-data
 Group=www-data
-WorkingDirectory=/var/www/3GPP_Spec_Butler/
-ExecStart=/usr/bin/gunicorn --workers 3 --bind unix:/var/www/3GPP_Spec_Butler/spec_butler.sock wsgi:app
- 
+WorkingDirectory=/var/www/3GPP_Spec_Butler
+Environment=SPEC_BUTLER_STATIC=/var/www/3GPP_Spec_Butler/static
+Environment=SPEC_BUTLER_CATALOG=/var/www/3GPP_Spec_Butler/data/spec_titles.json
+Environment=SPEC_BUTLER_LOG=/var/log/spec_butler/spec_butler.log
+Environment=SPEC_BUTLER_SCAN_INTERVAL=5
+ExecStart=/var/www/3GPP_Spec_Butler/.venv/bin/gunicorn --workers 1 --threads 4 --timeout 60 --bind unix:/var/www/3GPP_Spec_Butler/spec_butler.sock wsgi:app
+Restart=always
+RestartSec=3
+UMask=0027
+LogsDirectory=spec_butler
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
 [Install]
 WantedBy=multi-user.target

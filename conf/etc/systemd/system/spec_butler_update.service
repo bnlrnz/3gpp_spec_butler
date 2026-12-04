@@ -1,0 +1,31 @@
+[Unit]
+Description=Update 3GPP specs and metadata for Spec Butler
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/3GPP_Spec_Butler
+Environment=HOME=/var/www/3GPP_Spec_Butler
+Environment=SPEC_BUTLER_STATIC=/var/www/3GPP_Spec_Butler/static
+Environment=SPEC_BUTLER_CATALOG=/var/www/3GPP_Spec_Butler/data/spec_titles.json
+Environment=SPEC_DOWNLOADER=/opt/3gpp_spec_downloader/spec_downloader.py
+# Leave SPEC_BUTLER_RELEASES empty for "latest version overall".
+# Set it to e.g. i,j,k to keep the newest version in each release.
+Environment=SPEC_BUTLER_RELEASES=
+ExecStart=-/var/www/3GPP_Spec_Butler/.venv/bin/python scripts/sync_specs.py
+ExecStart=/var/www/3GPP_Spec_Butler/.venv/bin/python scripts/update_spec_titles.py --static /var/www/3GPP_Spec_Butler/static --output /var/www/3GPP_Spec_Butler/data/spec_titles.json
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+UMask=0027
+LogsDirectory=spec_butler
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
