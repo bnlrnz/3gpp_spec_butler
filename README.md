@@ -239,7 +239,7 @@ Unix socket.  The `server_name` is `_`; change it if you use a real hostname.
 | `SPEC_BUTLER_RELEASES` | empty (latest overall) | Release letters used by the updater; e.g. `i,j,k` |
 
 The systemd unit sets the archive, catalog, log, and scan interval explicitly.
-`SPEC_BUTLER_LOG` is written under `/var/log/spec_butler/`, created by
+`SPEC_BUTLER_LOG` is written under `/var/log/spec-butler/`, created by
 systemd's `LogsDirectory`.
 
 ## HTTP interface
@@ -291,6 +291,7 @@ Flake outputs:
 | `apps.default` | Runs `spec-butler` |
 | `devShells.default` | Development environment |
 | `checks.default` | Builds the package and runs the tests |
+| `nixosModules.default` | NixOS service, timer, users, and state directories |
 
 The package installs:
 
@@ -322,6 +323,56 @@ pass `--bind`, for example:
 ```bash
 spec-butler --bind unix:/run/spec-butler/spec-butler.sock
 ```
+
+### NixOS module
+
+The flake also exports `nixosModules.default`.  It creates the system user and
+group, state directories, systemd service, update service, and timer, and seeds
+the static assets plus the initial metadata catalog.
+
+```nix
+{
+  inputs.spec-butler.url = "github:bnlrnz/3gpp_spec_butler";
+
+  # In your nixosSystem modules:
+  modules = [
+    spec-butler.nixosModules.default
+    ({ pkgs, ... }: {
+      services.spec-butler = {
+        enable = true;
+        dataDir = "/var/lib/spec-butler";
+        bind = "unix:/run/spec-butler/spec-butler.sock";
+
+        updates = {
+          enable = true;
+          downloader = "/opt/3gpp_spec_downloader/spec_downloader.py";
+          releases = [ "i" "j" "k" ];
+          extraPackages = [ pkgs.libreoffice ];
+        };
+      };
+    })
+  ];
+}
+```
+
+The Nix options translate to the application’s environment variables:
+
+| Nix option | Environment variable |
+| --- | --- |
+| `staticDir` | `SPEC_BUTLER_STATIC` |
+| `catalogFile` | `SPEC_BUTLER_CATALOG` |
+| `scanInterval` | `SPEC_BUTLER_SCAN_INTERVAL` |
+| `logLevel` | `SPEC_BUTLER_LOG_LEVEL` |
+| `watch = false` | `SPEC_BUTLER_NO_WATCHER=1` |
+| `updates.downloader` | `SPEC_DOWNLOADER` |
+| `updates.releases` | `SPEC_BUTLER_RELEASES` (comma-joined) |
+| `extraEnvironment` | Arbitrary additional variables |
+
+`bind`, `workers`, and `threads` are passed to gunicorn directly.  The module
+does not configure nginx yet; point your existing nginx virtual host at the
+gunicorn socket and serve `staticDir` as `/static/`.  The log file is fixed at
+`/var/log/spec-butler/spec_butler.log`; `extraEnvironment` can override
+`SPEC_BUTLER_LOG` if needed.
 
 ## Development and tests
 

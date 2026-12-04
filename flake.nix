@@ -51,7 +51,7 @@
                 $out/share/3gpp-spec-butler/
 
               makeWrapper ${runtimePython}/bin/gunicorn $out/bin/spec-butler \
-                --add-flags "--chdir $out/share/3gpp-spec-butler --pythonpath $out/share/3gpp-spec-butler --workers 1 --threads 4 wsgi:app"
+                --add-flags "--chdir $out/share/3gpp-spec-butler --pythonpath $out/share/3gpp-spec-butler wsgi:app"
 
               makeWrapper ${runtimePython}/bin/python $out/bin/spec-butler-sync \
                 --add-flags "$out/share/3gpp-spec-butler/scripts/sync_specs.py"
@@ -131,5 +131,7 @@
             mkdir -p $out
           '';
         });
+
+      nixosModules.default = import ./nix/module.nix { inherit self; };
     };
 }
