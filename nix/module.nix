@@ -44,6 +44,15 @@ in {
       description = "Group that owns the application state.";
     };
 
+    port = lib.mkOption {
+      type = lib.types.nullOr lib.types.port;
+      default = null;
+      description = ''
+        Convenience TCP port bound to 127.0.0.1.  This is translated to
+        gunicorn's --bind argument.  Ignored when bind is set explicitly.
+      '';
+    };
+
     createUser = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -82,8 +91,15 @@ in {
 
     bind = lib.mkOption {
       type = lib.types.str;
-      default = "unix:/run/spec-butler/spec-butler.sock";
-      description = "Gunicorn bind address, for example a Unix socket or 127.0.0.1:8000.";
+      default =
+        if config.services.spec-butler.port != null
+        then "127.0.0.1:${toString config.services.spec-butler.port}"
+        else "unix:/run/spec-butler/spec-butler.sock";
+      description = ''
+        Gunicorn bind address, for example a Unix socket or 127.0.0.1:8000.
+        Defaults to 127.0.0.1:<port> when port is set, otherwise to the
+        default Unix socket.
+      '';
     };
 
     workers = lib.mkOption {

@@ -341,7 +341,12 @@ the static assets plus the initial metadata catalog.
       services.spec-butler = {
         enable = true;
         dataDir = "/var/lib/spec-butler";
-        bind = "unix:/run/spec-butler/spec-butler.sock";
+
+        # Either bind to a local TCP port...
+        port = 8080;
+
+        # ...or use a Unix socket instead:
+        # bind = "unix:/run/spec-butler/spec-butler.sock";
 
         updates = {
           enable = true;
@@ -352,6 +357,33 @@ the static assets plus the initial metadata catalog.
       };
     })
   ];
+}
+```
+
+`port` is a convenience option for `127.0.0.1:<port>`; `bind` takes precedence
+when set explicitly.  The default is a Unix socket.
+
+A Caddy reverse proxy can use either form:
+
+```caddyfile
+butler.example.com {
+    handle /static/* {
+        root * /var/lib/spec-butler
+        file_server
+        header Cache-Control "public, max-age=604800"
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:8080
+    }
+}
+```
+
+or, with the default Unix socket:
+
+```caddyfile
+butler.example.com {
+    reverse_proxy unix//run/spec-butler/spec-butler.sock
 }
 ```
 
@@ -368,10 +400,10 @@ The Nix options translate to the application’s environment variables:
 | `updates.releases` | `SPEC_BUTLER_RELEASES` (comma-joined) |
 | `extraEnvironment` | Arbitrary additional variables |
 
-`bind`, `workers`, and `threads` are passed to gunicorn directly.  The module
-does not configure nginx yet; point your existing nginx virtual host at the
-gunicorn socket and serve `staticDir` as `/static/`.  The log file is fixed at
-`/var/log/spec-butler/spec_butler.log`; `extraEnvironment` can override
+`bind`, `port`, `workers`, and `threads` are passed to gunicorn directly, not
+through environment variables.  The module does not configure nginx or Caddy
+yet; the examples above show the expected proxy shape.  The log file is fixed
+at `/var/log/spec-butler/spec_butler.log`; `extraEnvironment` can override
 `SPEC_BUTLER_LOG` if needed.
 
 ## Development and tests
