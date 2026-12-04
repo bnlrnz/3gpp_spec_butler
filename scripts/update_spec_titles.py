@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
 import ssl
 import sys
@@ -111,8 +112,18 @@ def load_existing(path: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--static", type=Path, default=REPO_DIR / "static")
-    parser.add_argument("--output", type=Path, default=REPO_DIR / "data" / "spec_titles.json")
+    parser.add_argument(
+        "--static",
+        type=Path,
+        default=Path(os.environ.get("SPEC_BUTLER_STATIC", REPO_DIR / "static")),
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path(
+            os.environ.get("SPEC_BUTLER_CATALOG", REPO_DIR / "data" / "spec_titles.json")
+        ),
+    )
     parser.add_argument(
         "--series",
         help="comma-separated 3GPP series, e.g. 24,28,33,36,38; default: detect from --static",

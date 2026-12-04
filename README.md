@@ -271,6 +271,58 @@ Search result fields include `filename`, `doc_number`, `title`, `release`,
 - Duplicate files are shown but marked; the canonical filename is preferred for
   the latest badge.
 
+## Nix flake
+
+The repository is also a flake:
+
+```bash
+nix build .#default
+./result/bin/spec-butler --bind 127.0.0.1:8000
+
+nix develop        # Python 3.14 development shell
+nix flake check    # package and test check
+```
+
+Flake outputs:
+
+| Output | Purpose |
+| --- | --- |
+| `packages.default` / `packages.spec-butler` | Packaged application and helper commands |
+| `apps.default` | Runs `spec-butler` |
+| `devShells.default` | Development environment |
+| `checks.default` | Builds the package and runs the tests |
+
+The package installs:
+
+```text
+bin/spec-butler
+bin/spec-butler-sync
+bin/spec-butler-update-metadata
+share/3gpp-spec-butler/
+```
+
+The packaged `static/` contains the web assets, not the PDF archive.  For a
+writable VPS deployment, point the service at state directories:
+
+```text
+SPEC_BUTLER_STATIC=/var/lib/spec-butler/static
+SPEC_BUTLER_CATALOG=/var/lib/spec-butler/data/spec_titles.json
+```
+
+The initial catalog is available inside the package at:
+
+```text
+share/3gpp-spec-butler/data/spec_titles.json
+```
+
+Copy it into the writable state directory on first start, then let
+`spec-butler-update-metadata` refresh it.  `spec-butler` is a gunicorn wrapper;
+pass `--bind`, for example:
+
+```bash
+spec-butler --bind unix:/run/spec-butler/spec-butler.sock
+```
+
 ## Development and tests
 
 ```bash
