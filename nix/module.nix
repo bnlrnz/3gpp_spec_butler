@@ -14,6 +14,10 @@ let
     "SPEC_BUTLER_LOG_LEVEL=${cfg.logLevel}"
   ]
   ++ lib.optional (!cfg.watch) "SPEC_BUTLER_NO_WATCHER=1"
+  ++ lib.optional (cfg.updates.downloader != null)
+    "SPEC_DOWNLOADER=${cfg.updates.downloader}"
+  ++ lib.optional (cfg.updates.releases != [ ])
+    "SPEC_BUTLER_RELEASES=${lib.concatStringsSep "," cfg.updates.releases}"
   ++ lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnvironment;
 
   writablePaths = [
@@ -132,6 +136,15 @@ in {
       description = "Additional environment variables for the application service.";
     };
 
+    extraPackages = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      description = ''
+        Extra packages on the application service PATH. Set this when the
+        downloader is configured so on-demand fetches can run LibreOffice.
+      '';
+    };
+
     updates = {
       enable = lib.mkEnableOption "periodic 3GPP document and metadata updates";
 
@@ -193,6 +206,7 @@ in {
       description = "3GPP Spec Butler";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
+      path = cfg.extraPackages;
       preStart = ''
         set -eu
         ${pkgs.coreutils}/bin/install -m 0644 ${packageShare}/static/app.js ${cfg.staticDir}/app.js
