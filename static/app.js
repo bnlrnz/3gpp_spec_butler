@@ -8,6 +8,10 @@
   const results = document.getElementById("results");
   const message = document.getElementById("message");
   const status = document.getElementById("status");
+  const fetchForm = document.getElementById("fetch-form");
+  const fetchDocs = document.getElementById("fetch-docs");
+  const fetchStatus = document.getElementById("fetch-status");
+  const fetchButton = fetchForm.querySelector("button");
 
   const params = new URLSearchParams(window.location.search);
   const state = {
@@ -205,6 +209,70 @@
     }
   }
 
+  function setFetchMessage(text, isError = false) {
+    fetchStatus.textContent = text;
+    fetchStatus.hidden = !text;
+    fetchStatus.classList.toggle("error", isError);
+  }
+
+  function renderFetch(data) {
+    if (!data || data.status === "idle") {
+      fetchButton.disabled = false;
+      return;
+    }
+    fetchButton.disabled = data.status === "running";
+    if (data.status === "running") {
+      setFetchMessage(`Fetching ${data.documents.join(", ")}…`);
+      return;
+    }
+    if (data.status === "ok") {
+      setFetchMessage(`Fetched ${data.documents.join(", ")}. The archive is being rescanned.`);
+      runSearch();
+      pollStatus();
+    } else {
+      setFetchMessage(data.error || "Fetch failed.", true);
+    }
+  }
+
+  async function pollFetch() {
+    try {
+      const response = await fetch("/api/fetch/status", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      renderFetch(data);
+      if (data.status === "running") {
+        window.setTimeout(pollFetch, 2000);
+      }
+    } catch {
+      // The status endpoint reports the job; retry on the next user action.
+    }
+  }
+
+  fetchForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const documents = fetchDocs.value.trim();
+    if (!documents) return;
+    fetchButton.disabled = true;
+    setFetchMessage("Starting fetch…");
+    try {
+      const response = await fetch("/api/fetch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ documents }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || `Fetch failed (${response.status})`);
+      }
+      renderFetch(data);
+      pollFetch();
+      if (data.status === "running") fetchDocs.value = "";
+    } catch (error) {
+      setFetchMessage(error.message || "Fetch failed.", true);
+      fetchButton.disabled = false;
+    }
+  });
+
   input.addEventListener("input", () => {
     state.query = input.value;
     updateUrl();
@@ -239,5 +307,6 @@
   });
 
   runSearch();
+  pollFetch();
   window.setInterval(pollStatus, 5000);
 })();

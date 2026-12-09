@@ -12,6 +12,17 @@
     <div class="wrap">
       <h1>3GPP Spec Butler</h1>
       <p id="status" class="status" aria-live="polite">Loading…</p>
+      <form id="fetch-form" class="fetch-form" autocomplete="off">
+        <label class="sr-only" for="fetch-docs">Fetch document numbers</label>
+        <input
+          id="fetch-docs"
+          type="text"
+          maxlength="400"
+          placeholder="Fetch documents, e.g. 33.128, 33.328"
+        >
+        <button type="submit">Fetch</button>
+      </form>
+      <p id="fetch-status" class="fetch-status" aria-live="polite" hidden></p>
     </div>
   </header>
 

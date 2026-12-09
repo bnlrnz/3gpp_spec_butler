@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.sync_specs import document_numbers
+from scripts.sync_specs import document_numbers, requested_documents
 from scripts.update_spec_titles import parse_titles
 
 
@@ -34,3 +34,15 @@ def test_document_numbers_deduplicates_and_skips_unknown(tmp_path: Path):
     for name in ["33328-h10.pdf", "33328-i00.pdf", "33116-h00 (1).pdf", "notes.txt"]:
         (static / name).write_bytes(b"%PDF-1.4\n")
     assert document_numbers(static) == ["33.116", "33.328"]
+
+
+def test_requested_documents_validates_and_deduplicates():
+    assert requested_documents("33.328, 33.116,33.328") == ["33.116", "33.328"]
+    assert requested_documents("33.129-1") == ["33.129-1"]
+
+    try:
+        requested_documents("33.328; rm -rf /")
+    except ValueError as error:
+        assert "invalid document number" in str(error)
+    else:
+        raise AssertionError("expected ValueError")

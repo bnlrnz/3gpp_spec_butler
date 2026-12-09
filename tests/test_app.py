@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from spec_butler import create_app
@@ -37,17 +38,17 @@ def make_archive(tmp_path: Path) -> tuple[Path, Path]:
     return static, catalog
 
 
-def make_app(tmp_path: Path):
+def make_app(tmp_path: Path, **overrides):
     static, catalog = make_archive(tmp_path)
-    app = create_app(
-        {
-            "STATIC_DIR": str(static),
-            "CATALOG_PATH": str(catalog),
-            "LOG_FILE": "",
-            "START_WATCHER": False,
-            "TESTING": True,
-        }
-    )
+    config = {
+        "STATIC_DIR": str(static),
+        "CATALOG_PATH": str(catalog),
+        "LOG_FILE": "",
+        "START_WATCHER": False,
+        "TESTING": True,
+    }
+    config.update(overrides)
+    app = create_app(config)
     return app, static
 
 
@@ -123,3 +124,38 @@ def test_scan_picks_up_new_pdfs_without_restart(tmp_path: Path):
     assert result["count"] == 1
     assert result["specs"][0]["title"] == ""
     assert result["specs"][0]["filename"] == "33858-i10.pdf"
+
+
+def test_fetch_needs_a_downloader(tmp_path: Path):
+    app, _ = make_app(tmp_path)
+    response = app.test_client().post("/api/fetch", json={"documents": "33.328"})
+    assert response.status_code == 503
+
+
+def test_fetch_rejects_invalid_documents(tmp_path: Path):
+    app, _ = make_app(tmp_path, DOWNLOADER="/bin/true")
+    response = app.test_client().post(
+        "/api/fetch", json={"documents": "33.328; rm -rf /"}
+    )
+    assert response.status_code == 400
+    assert "invalid document" in response.get_json()["error"]
+
+
+def test_fetch_runs_downloader_and_reports_status(tmp_path: Path):
+    downloader = tmp_path / "downloader.py"
+    downloader.write_text("import sys\nsys.exit(0)\n")
+    app, _ = make_app(tmp_path, DOWNLOADER=str(downloader))
+    client = app.test_client()
+
+    response = client.post("/api/fetch", json={"documents": "33.328, 33.116"})
+    assert response.status_code == 202
+    assert response.get_json()["documents"] == ["33.116", "33.328"]
+
+    for _ in range(100):
+        status = client.get("/api/fetch/status").get_json()
+        if status["status"] != "running":
+            break
+        time.sleep(0.05)
+
+    assert status["status"] == "ok", status
+    assert status["error"] is None

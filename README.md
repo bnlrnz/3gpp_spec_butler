@@ -164,6 +164,23 @@ downloader weekly.  Edit the `SPEC_DOWNLOADER` environment variable in the
 service if your downloader lives somewhere else.  LibreOffice (`soffice`) must
 be installed for DOC/DOCX-to-PDF conversion.
 
+## Fetching documents on demand
+
+When `SPEC_DOWNLOADER` is set, the header shows a **Fetch** field. Enter one or
+more document numbers (`33.128, 33.328`) and the butler runs
+`scripts/sync_specs.py --documents ...` in the background. New PDFs are indexed
+as soon as the fetch finishes. The same is available over the API:
+
+```bash
+curl -X POST http://localhost:5000/api/fetch \
+    -H 'Content-Type: application/json' \
+    -d '{"documents": "33.128,33.328"}'
+curl http://localhost:5000/api/fetch/status
+```
+
+Only one fetch runs at a time; a second request returns `409`. The fetch obeys
+`SPEC_BUTLER_RELEASES` and reports the downloader output on the status endpoint.
+
 ## Production deployment
 
 The checked-in systemd and nginx configuration targets
@@ -237,6 +254,7 @@ Unix socket.  The `server_name` is `_`; change it if you use a real hostname.
 | `SPEC_BUTLER_NO_WATCHER` | unset | Set to `1` to disable background scanning |
 | `SPEC_DOWNLOADER` | unset | Path used by `scripts/sync_specs.py` |
 | `SPEC_BUTLER_RELEASES` | empty (latest overall) | Release letters used by the updater; e.g. `i,j,k` |
+| `SPEC_BUTLER_FETCH_TIMEOUT` | `3600` | Seconds before an on-demand fetch is stopped |
 
 The systemd unit sets the archive, catalog, log, and scan interval explicitly.
 `SPEC_BUTLER_LOG` is written under `/var/log/spec-butler/`, created by
@@ -250,6 +268,8 @@ systemd's `LogsDirectory`.
 | `GET` | `/api/specs` | Indexed specs; accepts `q`, `release`, `latest` |
 | `GET`/`POST` | `/api/search` | Search; JSON keys `query` or `search_term`, `release`, `latest_only` |
 | `GET` | `/api/status` | Index count, scan time, catalog status, releases |
+| `POST` | `/api/fetch` | Download document numbers via the external downloader |
+| `GET` | `/api/fetch/status` | Status of the latest fetch |
 | `GET` | `/healthz` | Health check |
 | `GET`/`POST` | `/filter` | Legacy filename-to-title map |
 | `GET` | `/static/<filename>` | PDF, CSS, JS, or favicon (nginx in production) |

@@ -5,6 +5,9 @@ from __future__ import annotations
 import atexit
 import logging
 import os
+import re
+import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -246,6 +249,127 @@ class SpecIndex:
         return status
 
 
+class FetchError(Exception):
+    """A fetch request cannot be accepted."""
+
+
+class FetchBusy(FetchError):
+    """Another fetch is already running."""
+
+
+class FetchManager:
+    """Run the external downloader for explicit document numbers in the background."""
+
+    DOCUMENT_RE = re.compile(r"^\d{2}\.\d{3}(-\d+)?$")
+
+    def __init__(
+        self,
+        static_dir: Path,
+        downloader: str,
+        releases: str,
+        sync_script: Path,
+        *,
+        timeout: float = 3600,
+        on_finish: Any = None,
+    ) -> None:
+        self.static_dir = Path(static_dir)
+        self.downloader = str(downloader or "")
+        self.releases = str(releases or "")
+        self.sync_script = Path(sync_script)
+        self.timeout = timeout
+        self.on_finish = on_finish
+
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._status: dict[str, Any] = {
+            "status": "idle",
+            "documents": [],
+            "started": None,
+            "finished": None,
+            "output": "",
+            "error": None,
+        }
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.downloader)
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._status)
+
+    def start(self, documents: list[str]) -> dict[str, Any]:
+        if not self.configured:
+            raise FetchError("no downloader configured (set SPEC_DOWNLOADER)")
+        numbers = sorted({str(number).strip() for number in documents if str(number).strip()})
+        if not numbers:
+            raise FetchError("no document numbers given")
+        invalid = [number for number in numbers if not self.DOCUMENT_RE.match(number)]
+        if invalid:
+            raise FetchError(f"invalid document number(s): {', '.join(invalid)}")
+
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                raise FetchBusy("a fetch is already running")
+            self._status = {
+                "status": "running",
+                "documents": numbers,
+                "started": datetime.now(timezone.utc).isoformat(),
+                "finished": None,
+                "output": "",
+                "error": None,
+            }
+            self._thread = threading.Thread(
+                target=self._run, args=(numbers,), daemon=True
+            )
+            self._thread.start()
+        return self.status()
+
+    def _run(self, documents: list[str]) -> None:
+        command = [
+            sys.executable,
+            str(self.sync_script),
+            "--downloader",
+            self.downloader,
+            "--static",
+            str(self.static_dir),
+            "--documents",
+            ",".join(documents),
+        ]
+        if self.releases.strip():
+            command.extend(["--releases", self.releases])
+
+        status = "failed"
+        output = ""
+        error: str | None = None
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout,
+            )
+            output = (completed.stdout + completed.stderr)[-4000:]
+            if completed.returncode == 0:
+                status = "ok"
+            else:
+                error = f"sync exited with {completed.returncode}"
+        except subprocess.TimeoutExpired:
+            error = f"fetch timed out after {self.timeout:g}s"
+        except OSError as exc:
+            error = str(exc)
+
+        with self._lock:
+            self._status.update(
+                status=status,
+                finished=datetime.now(timezone.utc).isoformat(),
+                output=output,
+                error=error,
+            )
+        if status == "ok" and self.on_finish is not None:
+            self.on_finish()
+
+
 def _as_bool(value: Any) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
@@ -303,6 +427,10 @@ def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | No
         LOG_FILE=os.environ.get("SPEC_BUTLER_LOG", "/tmp/spec_butler.log"),
         SCAN_INTERVAL=float(os.environ.get("SPEC_BUTLER_SCAN_INTERVAL", "5")),
         START_WATCHER=os.environ.get("SPEC_BUTLER_NO_WATCHER") != "1",
+        DOWNLOADER=os.environ.get("SPEC_DOWNLOADER", ""),
+        RELEASES=os.environ.get("SPEC_BUTLER_RELEASES", ""),
+        SYNC_SCRIPT=str(BASE_DIR / "scripts" / "sync_specs.py"),
+        FETCH_TIMEOUT=float(os.environ.get("SPEC_BUTLER_FETCH_TIMEOUT", "3600")),
     )
     app.config.update(supplied)
 
@@ -323,6 +451,16 @@ def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | No
 
     app.extensions["spec_index"] = index
 
+    fetch = FetchManager(
+        Path(app.config["STATIC_DIR"]),
+        app.config["DOWNLOADER"],
+        app.config["RELEASES"],
+        Path(app.config["SYNC_SCRIPT"]),
+        timeout=float(app.config["FETCH_TIMEOUT"]),
+        on_finish=index.scan,
+    )
+    app.extensions["fetch_manager"] = fetch
+
     @app.get("/")
     def home():
         return render_template("specs.html")
@@ -340,6 +478,32 @@ def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | No
     @app.get("/api/status")
     def api_status():
         return jsonify(index.status())
+
+    @app.post("/api/fetch")
+    def api_fetch():
+        if not fetch.configured:
+            return jsonify({"error": "no downloader configured (set SPEC_DOWNLOADER)"}), 503
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            payload = {}
+        raw = payload.get("documents", payload.get("document"))
+        if isinstance(raw, str):
+            documents = [part.strip() for part in raw.split(",") if part.strip()]
+        elif isinstance(raw, list):
+            documents = [str(part).strip() for part in raw if str(part).strip()]
+        else:
+            return jsonify({"error": "documents must be a list or comma-separated string"}), 400
+        try:
+            result = fetch.start(documents)
+        except FetchBusy as error:
+            return jsonify({"error": str(error), **fetch.status()}), 409
+        except FetchError as error:
+            return jsonify({"error": str(error)}), 400
+        return jsonify(result), 202
+
+    @app.get("/api/fetch/status")
+    def api_fetch_status():
+        return jsonify(fetch.status())
 
     @app.get("/healthz")
     def healthz():

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,7 @@ sys.path.insert(0, str(REPO_DIR))
 from spec_metadata import parse_spec_filename  # noqa: E402
 
 DEFAULT_RELEASES = os.environ.get("SPEC_BUTLER_RELEASES", "")
+DOCUMENT_RE = re.compile(r"^\d{2}\.\d{3}(-\d+)?$")
 
 
 def document_numbers(static_dir: Path) -> list[str]:
@@ -40,6 +42,14 @@ def document_numbers(static_dir: Path) -> list[str]:
         if name.doc_key:
             numbers.add(name.doc_key)
     return sorted(numbers)
+
+
+def requested_documents(value: str) -> list[str]:
+    numbers = [part.strip() for part in value.split(",") if part.strip()]
+    invalid = [number for number in numbers if not DOCUMENT_RE.match(number)]
+    if invalid:
+        raise ValueError(f"invalid document number(s): {', '.join(invalid)}")
+    return sorted(set(numbers))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -61,6 +71,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_RELEASES,
         help="comma-separated release letters (default: $SPEC_BUTLER_RELEASES or latest only)",
     )
+    parser.add_argument(
+        "--documents",
+        help="comma-separated document numbers to fetch instead of scanning the archive",
+    )
     parser.add_argument("--force", action="store_true", help="re-download even if output exists")
     parser.add_argument("--dry-run", action="store_true", help="print the command without running it")
     return parser.parse_args(argv)
@@ -79,6 +93,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     numbers = document_numbers(args.static)
+    if args.documents:
+        try:
+            numbers = requested_documents(args.documents)
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     if not numbers:
         print(f"No PDF document numbers found in {args.static}", file=sys.stderr)
         return 0
