@@ -267,7 +267,7 @@ systemd's `LogsDirectory`.
 | `GET` | `/` | Search page |
 | `GET` | `/api/specs` | Indexed specs; accepts `q`, `release`, `latest` |
 | `GET`/`POST` | `/api/search` | Search; JSON keys `query` or `search_term`, `release`, `latest_only` |
-| `GET` | `/api/status` | Index count, scan time, catalog status, releases |
+| `GET` | `/api/status` | Index status plus machine-readable manifest (health, counts, capabilities, links) |
 | `POST` | `/api/fetch` | Download document numbers via the external downloader |
 | `GET` | `/api/fetch/status` | Status of the latest fetch |
 | `GET` | `/healthz` | Health check |
@@ -277,6 +277,39 @@ systemd's `LogsDirectory`.
 Search result fields include `filename`, `doc_number`, `title`, `release`,
 `release_label`, `version`, `version_label`, `latest`, `duplicate`, `size`, and
 `url`.
+
+### Status manifest
+
+`GET /api/status` keeps the existing index fields (`count`, `revision`,
+`last_scan`, `catalog`, `releases`, and so on) and adds a stable manifest for
+monitoring and integrations:
+
+```json
+{
+  "name": "Spec Butler",
+  "version": "0.1.0",
+  "health": {"ok": true, "detail": "Index is healthy"},
+  "data": {
+    "updated_at": "2026-01-01T00:00:00+00:00",
+    "counts": {"pdfs": 3, "specs": 2, "releases": 2}
+  },
+  "capabilities": [
+    {
+      "id": "fetch_documents",
+      "label": "Fetch documents",
+      "method": "POST",
+      "path": "/api/fetch",
+      "input": "documents"
+    }
+  ],
+  "links": {"home": "/", "search": "/api/search"}
+}
+```
+
+`data.updated_at` is the last index scan timestamp and is `null` before the
+first scan. `counts.specs` is the number of distinct document numbers.
+`capabilities` stays empty unless `SPEC_DOWNLOADER` is configured, and
+`health.ok` becomes `false` when the most recent index scan failed.
 
 ## Search behaviour
 

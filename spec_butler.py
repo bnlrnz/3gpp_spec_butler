@@ -29,6 +29,9 @@ BASE_DIR = Path(__file__).resolve().parent
 LOGGER = logging.getLogger("spec_butler")
 _LOG_CONFIGURED = False
 
+APP_NAME = "Spec Butler"
+APP_VERSION = "0.1.0"
+
 
 def _configure_logging(log_file: str) -> None:
     global _LOG_CONFIGURED
@@ -220,8 +223,11 @@ class SpecIndex:
         with self._lock:
             specs = self._specs
             last_scan = self._last_scan
+            spec_keys = {entry.doc_key for entry in specs if entry.doc_key}
             status = {
                 "count": len(specs),
+                "pdf_count": len(specs),
+                "spec_count": len(spec_keys),
                 "scan_count": self._scan_count,
                 "scanning": self._scanning,
                 "scan_interval": self.scan_interval,
@@ -410,6 +416,42 @@ def _search_request(index: SpecIndex) -> dict[str, Any]:
     }
 
 
+def _status_manifest(index_status: dict[str, Any], fetch: FetchManager) -> dict[str, Any]:
+    """Machine-readable application manifest built from the live index status."""
+
+    last_error = index_status.get("last_error")
+    capabilities: list[dict[str, str]] = []
+    if fetch.configured:
+        capabilities.append(
+            {
+                "id": "fetch_documents",
+                "label": "Fetch documents",
+                "method": "POST",
+                "path": "/api/fetch",
+                "input": "documents",
+            }
+        )
+
+    return {
+        "name": APP_NAME,
+        "version": APP_VERSION,
+        "health": {
+            "ok": not last_error,
+            "detail": "Index is healthy" if not last_error else str(last_error),
+        },
+        "data": {
+            "updated_at": index_status.get("last_scan"),
+            "counts": {
+                "pdfs": index_status["pdf_count"],
+                "specs": index_status["spec_count"],
+                "releases": len(index_status["releases"]),
+            },
+        },
+        "capabilities": capabilities,
+        "links": {"home": "/", "search": "/api/search"},
+    }
+
+
 def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | None = None) -> Flask:
     supplied = dict(config or {})
     static_dir = str(
@@ -477,7 +519,9 @@ def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | No
 
     @app.get("/api/status")
     def api_status():
-        return jsonify(index.status())
+        status = index.status()
+        status.update(_status_manifest(status, fetch))
+        return jsonify(status)
 
     @app.post("/api/fetch")
     def api_fetch():

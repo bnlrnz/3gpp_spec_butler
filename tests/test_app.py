@@ -65,13 +65,54 @@ def test_status_and_health(tmp_path: Path):
     client = app.test_client()
 
     status = client.get("/api/status").get_json()
+    # Existing keys stay available for API consumers.
     assert status["count"] == 3
+    assert status["revision"] == 1
     assert status["catalog"]["count"] == 2
     assert status["releases"] == [17, 18]
+    assert status["last_error"] is None
+
+    # Manifest fields are added alongside them.
+    assert status["name"] == "Spec Butler"
+    assert status["version"] == "0.1.0"
+    assert status["health"]["ok"] is True
+    assert status["health"]["detail"]
+    assert status["data"]["updated_at"] == status["last_scan"]
+    assert status["data"]["counts"] == {"pdfs": 3, "specs": 2, "releases": 2}
+    assert status["capabilities"] == []
+    assert status["links"] == {"home": "/", "search": "/api/search"}
 
     health = client.get("/healthz")
     assert health.status_code == 200
     assert health.get_json()["status"] == "ok"
+
+
+def test_status_manifest_lists_fetch_capability_when_configured(tmp_path: Path):
+    app, _ = make_app(tmp_path, DOWNLOADER="/bin/true")
+    status = app.test_client().get("/api/status").get_json()
+
+    assert status["capabilities"] == [
+        {
+            "id": "fetch_documents",
+            "label": "Fetch documents",
+            "method": "POST",
+            "path": "/api/fetch",
+            "input": "documents",
+        }
+    ]
+
+
+def test_status_manifest_reports_index_failure(tmp_path: Path):
+    app, _ = make_app(tmp_path)
+    app.extensions["spec_index"]._last_error = "OSError: archive unavailable"
+
+    status = app.test_client().get("/api/status").get_json()
+
+    assert status["health"] == {
+        "ok": False,
+        "detail": "OSError: archive unavailable",
+    }
+    assert status["last_error"] == "OSError: archive unavailable"
 
 
 def test_numeric_search_latest_and_release_filter(tmp_path: Path):
