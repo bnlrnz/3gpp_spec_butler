@@ -121,17 +121,24 @@ python scripts/update_spec_titles.py \
     --check
 ```
 
-Refresh a specific series, or the complete 21–38 range:
+Refresh a specific series, the complete 21–38 range, or just the series
+containing given documents:
 
 ```bash
 python scripts/update_spec_titles.py --series 24,28,33,36,38
 python scripts/update_spec_titles.py --all-series
+python scripts/update_spec_titles.py --documents 33.858,38.133
 ```
 
 The script merges into the existing catalog, so a temporarily unreachable
 series does not wipe previous titles.  `--check` reports PDFs in `static/` that
-have no catalog entry.  If a document is missing from the catalog, the UI falls
-back to its document number or filename.
+have no catalog entry.  The per-specification pages linked from the series
+tables (`https://www.3gpp.org/dynareport/<digits>.htm`, which redirect to the
+portal's specification-details page) carry the same title, but at roughly
+500 KB per document and with no page at all for multipart numbers such as
+`33.129-1`, so the series tables remain the index source.  The checked-in
+catalog covers all series 21–38; if a document is still missing from it, the
+UI falls back to its document number or filename.
 
 ## Keeping the archive up to date
 
@@ -169,7 +176,10 @@ be installed for DOC/DOCX-to-PDF conversion.
 When `SPEC_DOWNLOADER` is set, the header shows a **Fetch** field. Enter one or
 more document numbers (`33.128, 33.328`) and the butler runs
 `scripts/sync_specs.py --documents ...` in the background. New PDFs are indexed
-as soon as the fetch finishes. The same is available over the API:
+as soon as the fetch finishes; their titles are refreshed from the 3GPP series
+index (`update_spec_titles.py --documents ...`) just before the rescan, so
+fetched documents show their title immediately instead of their filename.
+The same is available over the API:
 
 ```bash
 curl -X POST http://localhost:5000/api/fetch \

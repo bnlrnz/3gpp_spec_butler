@@ -373,7 +373,7 @@ class FetchManager:
                 error=error,
             )
         if status == "ok" and self.on_finish is not None:
-            self.on_finish()
+            self.on_finish(documents)
 
 
 def _as_bool(value: Any) -> bool:
@@ -472,6 +472,7 @@ def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | No
         DOWNLOADER=os.environ.get("SPEC_DOWNLOADER", ""),
         RELEASES=os.environ.get("SPEC_BUTLER_RELEASES", ""),
         SYNC_SCRIPT=str(BASE_DIR / "scripts" / "sync_specs.py"),
+        METADATA_SCRIPT=str(BASE_DIR / "scripts" / "update_spec_titles.py"),
         FETCH_TIMEOUT=float(os.environ.get("SPEC_BUTLER_FETCH_TIMEOUT", "3600")),
     )
     app.config.update(supplied)
@@ -493,13 +494,43 @@ def create_app(config: dict[str, Any] | None = None, *, start_watcher: bool | No
 
     app.extensions["spec_index"] = index
 
+    def _after_fetch(documents: list[str]) -> None:
+        """Refresh catalog titles for fetched documents, then rescan."""
+
+        script = Path(app.config["METADATA_SCRIPT"])
+        if documents and script.is_file():
+            try:
+                completed = subprocess.run(
+                    [
+                        sys.executable,
+                        str(script),
+                        "--documents",
+                        ",".join(documents),
+                        "--static",
+                        str(app.config["STATIC_DIR"]),
+                        "--output",
+                        str(app.config["CATALOG_PATH"]),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                if completed.returncode != 0:
+                    LOGGER.warning(
+                        "Title refresh after fetch failed: %s",
+                        (completed.stderr or completed.stdout)[-500:],
+                    )
+            except (OSError, subprocess.TimeoutExpired) as error:
+                LOGGER.warning("Title refresh after fetch failed: %s", error)
+        index.scan()
+
     fetch = FetchManager(
         Path(app.config["STATIC_DIR"]),
         app.config["DOWNLOADER"],
         app.config["RELEASES"],
         Path(app.config["SYNC_SCRIPT"]),
         timeout=float(app.config["FETCH_TIMEOUT"]),
-        on_finish=index.scan,
+        on_finish=_after_fetch,
     )
     app.extensions["fetch_manager"] = fetch
 

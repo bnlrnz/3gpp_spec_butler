@@ -185,7 +185,9 @@ def test_fetch_rejects_invalid_documents(tmp_path: Path):
 def test_fetch_runs_downloader_and_reports_status(tmp_path: Path):
     downloader = tmp_path / "downloader.py"
     downloader.write_text("import sys\nsys.exit(0)\n")
-    app, _ = make_app(tmp_path, DOWNLOADER=str(downloader))
+    app, _ = make_app(
+        tmp_path, DOWNLOADER=str(downloader), METADATA_SCRIPT=str(tmp_path / "absent.py")
+    )
     client = app.test_client()
 
     response = client.post("/api/fetch", json={"documents": "33.328, 33.116"})
@@ -200,3 +202,53 @@ def test_fetch_runs_downloader_and_reports_status(tmp_path: Path):
 
     assert status["status"] == "ok", status
     assert status["error"] is None
+
+
+def test_fetch_refreshes_titles_for_fetched_documents(tmp_path: Path):
+    # Fake downloader: creates the PDF named in the -l document list.
+    downloader = tmp_path / "downloader.py"
+    downloader.write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "docs = Path(args[args.index('-l') + 1]).read_text().split()\n"
+        "out = Path(args[args.index('-o') + 1])\n"
+        "for doc in docs:\n"
+        "    digits = doc.replace('.', '').replace('-', '')\n"
+        "    (out / f'{digits}-i00.pdf').write_bytes(b'%PDF-1.4\\n')\n"
+    )
+    # Fake metadata script: records a title for every --documents entry.
+    metadata = tmp_path / "update_titles.py"
+    metadata.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "docs = args[args.index('--documents') + 1].split(',')\n"
+        "output = Path(args[args.index('--output') + 1])\n"
+        "catalog = json.loads(output.read_text()) if output.exists() else {'specs': {}}\n"
+        "for doc in docs:\n"
+        "    catalog['specs'][doc] = {'type': 'TR', 'number': doc, "
+        "'title': 'Fetched title for ' + doc, 'series': doc.split('.')[0]}\n"
+        "output.write_text(json.dumps(catalog))\n"
+    )
+    app, _ = make_app(
+        tmp_path, DOWNLOADER=str(downloader), METADATA_SCRIPT=str(metadata)
+    )
+    client = app.test_client()
+
+    response = client.post("/api/fetch", json={"documents": "33.858"})
+    assert response.status_code == 202
+
+    # on_finish runs after the status flips to ok; wait for the rescan.
+    spec = None
+    for _ in range(200):
+        result = client.get("/api/search?q=33.858").get_json()
+        if result["specs"]:
+            spec = result["specs"][0]
+            if spec["title"]:
+                break
+        time.sleep(0.05)
+
+    assert spec is not None
+    assert spec["filename"] == "33858-i00.pdf"
+    assert spec["title"] == "Fetched title for 33.858"
