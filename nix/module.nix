@@ -212,6 +212,7 @@ in {
         ${pkgs.coreutils}/bin/install -m 0644 ${packageShare}/static/app.js ${cfg.staticDir}/app.js
         ${pkgs.coreutils}/bin/install -m 0644 ${packageShare}/static/style.css ${cfg.staticDir}/style.css
         ${pkgs.coreutils}/bin/install -m 0644 ${packageShare}/static/favicon.svg ${cfg.staticDir}/favicon.svg
+        ${pkgs.coreutils}/bin/install -m 0644 ${packageShare}/static/favicon.ico ${cfg.staticDir}/favicon.ico
         if [ ! -e ${cfg.catalogFile} ]; then
           ${pkgs.coreutils}/bin/install -m 0640 ${packageShare}/data/spec_titles.json ${cfg.catalogFile}
         fi
